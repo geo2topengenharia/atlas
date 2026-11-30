@@ -1516,14 +1516,14 @@ addEventListener('keydown', e => {
     edDl.appendChild(r);
   }
   function imgStatus(b){
-    const el = b.querySelector('.o-img-st'), v = b.querySelector('.o-img').value.trim();
+    const el = b.querySelector('.o-img').nextElementSibling, v = b.querySelector('.o-img').value.trim();   // o <small> logo após o campo
     if (!v){ el.textContent = ''; return; }
     if (safeUrl(v) === '#'){ el.textContent = '⚠ Endereço inválido'; el.className = 'ed-st bad'; return; }
     if (driveId(v)){ el.textContent = '⚠ Imagem no Google Drive: modo experimental (pode não carregar e a captura de tela não inclui a ortofoto). Prefira a imagem na mesma pasta da página.'; el.className = 'ed-st bad'; return; }
     el.textContent = /^https?:/i.test(v) ? '✓ Link externo' : '✓ Arquivo na mesma pasta da página (envie junto ao servidor)'; el.className = 'ed-st ok';
   }
   function pmStatus(b){
-    const el = b.querySelector('.o-pm-st'), v = b.querySelector('.o-pm').value.trim();
+    const el = b.querySelector('.o-pm').nextElementSibling, v = b.querySelector('.o-pm').value.trim();   // o <small> logo após o campo
     if (!v){ el.textContent = ''; return; }
     const s = safePm(v); if (!s){ el.textContent = '⚠ Link inválido'; el.className = 'ed-st bad'; return; }
     if (s.startsWith('drive:')){ el.textContent = CONFIG.chaves.googleDrive ? '✓ Arquivo do Google Drive (lido por partes, sem baixar tudo)' : '⚠ Arquivo do Drive, mas falta a chave do Google em CONFIG.chaves.googleDrive'; el.className = 'ed-st ' + (CONFIG.chaves.googleDrive ? 'ok' : 'bad'); }
