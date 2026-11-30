@@ -84,6 +84,10 @@ select{width:100%;padding:6px;border-radius:8px;border:1px solid var(--border-co
 .tag{position:absolute;z-index:900;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;pointer-events:none;display:none}
 #tagL{left:16px;bottom:68px;background:var(--old);color:#03141c}
 #tagR{right:16px;bottom:68px;background:var(--new);color:#1e1206}
+.osel{display:flex;gap:4px;align-items:center;margin:2px 0 8px 24px}.osel[hidden]{display:none}.osel select{flex:1;min-width:0}
+.ostep{flex:none;width:26px;height:30px;padding:0;border-radius:8px;border:1px solid var(--border-color);background:var(--bg-app);color:var(--text-primary);font-size:17px;line-height:1;cursor:pointer}
+.ed-orto{border:1px solid var(--border-color);border-radius:10px;padding:8px 10px;margin:8px 0}
+.ed-o-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}.ed-o-btns{display:flex;gap:2px}
 footer{background:var(--bg-panel);border-top:1px solid var(--border-color);padding:8px 16px;font-size:12px;color:var(--text-secondary);display:flex;flex-wrap:wrap;gap:6px 16px;justify-content:space-between;align-items:center}
 footer a{color:inherit}
 footer b{color:var(--text-primary)}
@@ -329,12 +333,14 @@ body.capturing #dock{bottom:100px}
   <div class="panel" id="layers">
     <h2>Camadas</h2>
     <div class="row" id="rowNew"><input type="checkbox" id="chkNew" checked><label for="chkNew"><span class="sw" style="background:var(--new)"></span><b id="lblNew"></b></label></div>
+    <div class="osel" id="selRowNew" hidden><button type="button" class="ostep" id="prevNew" title="Ortofoto anterior da lista" aria-label="Anterior">&#8249;</button><select id="selNew" aria-label="Ortofoto principal"></select><button type="button" class="ostep" id="nextNew" title="Próxima ortofoto da lista" aria-label="Próxima">&#8250;</button></div>
     <div class="row" id="rowOld"><input type="checkbox" id="chkOld" checked><label for="chkOld"><span class="sw" style="background:var(--old)"></span><b id="lblOld"></b></label></div>
+    <div class="osel" id="selRowOld" hidden><button type="button" class="ostep" id="prevOld" title="Ortofoto anterior da lista" aria-label="Anterior">&#8249;</button><select id="selOld" aria-label="Ortofoto de comparação"></select><button type="button" class="ostep" id="nextOld" title="Próxima ortofoto da lista" aria-label="Próxima">&#8250;</button></div>
     <div class="opac" id="rowOpac"><span>Opac. nova</span><input type="range" id="opNew" min="0" max="100" value="100"></div>
     <hr class="sep" id="sepSwipe">
     <div class="row" id="rowSwV"><input type="checkbox" id="chkSwipeV"><label for="chkSwipeV"><b>Comparar: slider vertical</b></label></div>
     <div class="row" id="rowSwH"><input type="checkbox" id="chkSwipeH"><label for="chkSwipeH"><b>Comparar: slider horizontal</b></label></div>
-    <p class="hint" id="swipeHint">Arraste o divisor. Vertical: anterior à esquerda, nova à direita. Horizontal: anterior em cima, nova embaixo.</p>
+    <p class="hint" id="swipeHint">Arraste o divisor. Vertical: camada azul à esquerda, laranja à direita. Horizontal: azul em cima, laranja embaixo.</p>
     <hr class="sep">
     <div class="eyebrow" style="margin-bottom:4px">Mapa base</div>
     <select id="base">
@@ -530,11 +536,14 @@ function applyConfig(c){
   [['codigo',60],['titulo',120],['descricao',200],['tipo',60]].forEach(([k, n]) => { const v = str(P0[k], n); if (v) CONFIG.projeto[k] = v; });
   if (c.utm && typeof c.utm === 'object'){ const d = str(c.utm.datum, 40); if (d) CONFIG.utm.datum = d; const f = parseInt(c.utm.fuso, 10); if (f >= 1 && f <= 60) CONFIG.utm.fuso = f; }
   const b = safeBounds(c.bounds); if (b){ CONFIG.bounds = b; CONFIG.boundsFixos = true; }
-  for (const k of ['new', 'old']){
-    const L0 = c[k]; if (!L0 || typeof L0 !== 'object') continue; const t = CONFIG[k];
+  const ortoDe = (L0, t) => {
     t.label = str(L0.label, 60) || t.label; t.pmtiles = safePm(L0.pmtiles); t.image = safeImg(L0.image); t.tiles = safeTiles(L0.tiles); t.imageBounds = safeBounds(L0.imageBounds);
-    const z = parseInt(L0.maxNativeZoom, 10); if (z >= 10 && z <= 24) t.maxNativeZoom = z;
-  }
+    const z = parseInt(L0.maxNativeZoom, 10); if (z >= 10 && z <= 24) t.maxNativeZoom = z; return t;
+  };
+  for (const k of ['new', 'old']){ const L0 = c[k]; if (L0 && typeof L0 === 'object') ortoDe(L0, CONFIG[k]); }
+  // várias ortofotos (comparativo), em ordem cronológica
+  CONFIG.ortos = Array.isArray(c.ortos) ? c.ortos.filter(o => o && typeof o === 'object').slice(0, 30)
+    .map((o, i) => ortoDe(o, { label:`Ortofoto ${i + 1}`, pmtiles:'', image:'', imageBounds:null, tiles:'', minZoom:12, maxNativeZoom:20 })) : null;
   if (Array.isArray(c.downloads)) CONFIG.downloads = c.downloads.filter(d => d && typeof d === 'object').slice(0, 20).map(d => {
     const name = str(d.name, 24) || 'Arquivo', key = name.toUpperCase(), note = str(d.note, 40);
     if (Array.isArray(d.menu)) return { key, name, note, menu: d.menu.filter(m => m && typeof m === 'object').slice(0, 30).map(m => ({ label: str(m.label, 60) || name, note: str(m.note, 30), url: safeLink(m.url) })) };
@@ -584,7 +593,12 @@ $('#logoImg').src = LOGO_COR;
 const P = CONFIG.projeto, E = CONFIG.empresa;
 const SLUG = (P.codigo || 'atlas').toLowerCase().replace(/[^a-z0-9-]+/g, '-');
 const CRS = `${CONFIG.utm.datum} / UTM ${CONFIG.utm.fuso}S`;
-const HAS_NEW = !!(CONFIG.new.pmtiles || CONFIG.new.tiles || CONFIG.new.image), HAS_OLD = !!(CONFIG.old.pmtiles || CONFIG.old.tiles || CONFIG.old.image);
+// ortofotos em ordem cronológica: a última abre como principal (laranja), a penúltima como comparação (azul)
+const ORTO_OK = o => !!(o && (o.pmtiles || o.tiles || o.image));
+const ORTOS = (Array.isArray(CONFIG.ortos) && CONFIG.ortos.length ? CONFIG.ortos : [CONFIG.old, CONFIG.new]).filter(ORTO_OK);
+const HAS_NEW = ORTOS.length > 0, HAS_OLD = ORTOS.length > 1, MULTI = ORTOS.length > 2;
+let iA = ORTOS.length - 1, iB = Math.max(0, ORTOS.length - 2);
+const nomeOrto = i => (ORTOS[i] && ORTOS[i].label) || `Ortofoto ${i + 1}`;
 
 // cabeçalho, rodapé e título da página a partir do CONFIG
 document.title = `${P.titulo} | Atlas Geo2Top`;
@@ -651,10 +665,14 @@ $('#downloads').innerHTML = CONFIG.downloads.map((d, i) => d.menu
        <div class="dl-menu" hidden>${d.menu.map((m, j) => `<button class="dl-item" data-i="${i}" data-j="${j}"${m.url==='#'?' disabled title="Link ainda não configurado"':''}><b>${esc(m.label)}</b><small>${esc(m.note||'')}</small></button>`).join('')}</div></div>`
   : `<a class="dl" data-i="${i}" href="${esc(d.url)}" ${d.url==='#'?'aria-disabled="true" title="Link ainda não configurado"':'target="_blank"'} rel="noopener">${ICON}${esc(d.name)} <small>${esc(d.note)}</small></a>`).join('');
 
-$('#lblNew').textContent = CONFIG.new.label;
-$('#lblOld').textContent = CONFIG.old.label;
+$('#lblNew').textContent = MULTI ? 'Ortofoto principal' : HAS_NEW ? nomeOrto(iA) : '';
+$('#lblOld').textContent = MULTI ? 'Comparar com' : HAS_OLD ? nomeOrto(iB) : '';
+// mais de duas ortofotos: listas para escolher a principal e a de comparação
+if (MULTI) [['#selNew', '#selRowNew', iA], ['#selOld', '#selRowOld', iB]].forEach(([s, r, i]) => {
+  $(s).innerHTML = ORTOS.map((o, j) => `<option value="${j}">${esc(nomeOrto(j))}</option>`).join(''); $(s).value = String(i); $(r).hidden = false; });
 // sem uma das camadas: esconde a linha dela e a comparação
 $('#rowNew').hidden = !HAS_NEW; $('#rowOpac').hidden = !HAS_NEW; $('#rowOld').hidden = !HAS_OLD;
+if (MULTI) $('#chkOld').checked = false;   // com muitas ortofotos, a de comparação só entra quando pedida (menos pedidos ao servidor)
 ['#sepSwipe','#rowSwV','#rowSwH','#swipeHint'].forEach(s => $(s).hidden = !(HAS_NEW && HAS_OLD));
 
 // mapa
@@ -737,11 +755,22 @@ function mkPm(c, pane){
 const mk = (c, pane) => c.pmtiles ? mkPm(c, pane) : c.image
   ? L.imageOverlay(c.image, c.imageBounds || CONFIG.bounds, { pane, interactive:false, crossOrigin: c.crossOrigin ? 'anonymous' : false, attribution:`Ortofoto © ${E.nome}` })
   : L.tileLayer(c.tiles || BLANK, { pane, minZoom:c.minZoom, maxZoom:CONFIG.maxZoom, maxNativeZoom:c.maxNativeZoom, crossOrigin:'anonymous', bounds:CONFIG.bounds, errorTileUrl:BLANK, attribution: c.tiles ? `Ortofoto © ${E.nome}` : '' });
-const lyNew = mk(CONFIG.new, 'orthoNew'), lyOld = mk(CONFIG.old, 'orthoOld');
+const LYS = {};
+function getLy(i, pane){
+  const k = pane + ':' + i; if (LYS[k]) return LYS[k];
+  const ly = ORTOS[i] ? mk(ORTOS[i], pane) : L.layerGroup([], { pane });
+  ly._i = i; ly.on('load', applyClip); return (LYS[k] = ly);
+}
+let lyNew = getLy(iA, 'orthoNew'), lyOld = getLy(HAS_OLD ? iB : -1, 'orthoOld');
 const paneEl = ly => map.getPane((ly.options && ly.options.pane) || 'overlayPane');
 // PMTiles só entra no mapa depois que o cabeçalho do arquivo foi lido com sucesso
-function markFail(ly){ const row = $(ly === lyNew ? '#rowNew' : '#rowOld'); if (!row) return; row.querySelector('input').checked = false; row.querySelector('input').disabled = true; row.style.opacity = '.55'; row.title = 'Ortofoto indisponível — veja o aviso'; }
-const addOrtho = (ly, on) => { if (on && ly.failed) markFail(ly); if (!on || ly.failed) return; if (ly.ready) ly.ready.then(() => { if ($(ly === lyNew ? '#chkNew' : '#chkOld').checked) ly.addTo(map); }, () => {}); else ly.addTo(map); };
+function markFail(ly){
+  if (ly._i != null && ly._i >= 0) ['#selNew', '#selOld'].forEach(s => { const o = $(s).querySelector(`option[value="${ly._i}"]`); if (o && !o.disabled){ o.disabled = true; o.textContent += ' (indisponível)'; } });
+  if (ly !== lyNew && ly !== lyOld) return;
+  const row = $(ly === lyNew ? '#rowNew' : '#rowOld'); if (!row) return; row.querySelector('input').checked = false; row.querySelector('input').disabled = true; row.style.opacity = '.55'; row.title = 'Ortofoto indisponível — veja o aviso'; }
+const addOrtho = (ly, on) => { if (on && ly.failed) markFail(ly); if (!on || ly.failed) return;
+  const quer = () => ly === lyNew ? $('#chkNew').checked : ly === lyOld && $('#chkOld').checked;
+  if (ly.ready) ly.ready.then(() => { if (quer()) ly.addTo(map); }, () => {}); else ly.addTo(map); };
 addOrtho(lyOld, HAS_OLD); addOrtho(lyNew, HAS_NEW);
 
 // camadas
@@ -749,6 +778,25 @@ const toggle = (ly, on) => on ? (!ly.failed && ly.addTo(map)) : map.removeLayer(
 $('#chkNew').onchange = e => { if (sbs.on) setSwipe(null); toggle(lyNew, e.target.checked); };
 $('#chkOld').onchange = e => { if (sbs.on) setSwipe(null); toggle(lyOld, e.target.checked); };
 $('#opNew').oninput = e => lyNew.setOpacity(e.target.value/100);
+// troca a ortofoto de um lado: 'new' = principal (laranja), 'old' = comparação (azul)
+function trocaOrto(lado, i){
+  if (!MULTI) return; i = Math.max(0, Math.min(ORTOS.length - 1, i | 0));
+  const isNew = lado === 'new', cur = isNew ? lyNew : lyOld, chk = $(isNew ? '#chkNew' : '#chkOld'), row = $(isNew ? '#rowNew' : '#rowOld');
+  const mostrar = isNew || sbs.on || chk.checked;
+  map.removeLayer(cur);
+  const ly = getLy(i, isNew ? 'orthoNew' : 'orthoOld');
+  if (isNew){ iA = i; lyNew = ly; } else { iB = i; lyOld = ly; }
+  $(isNew ? '#selNew' : '#selOld').value = String(i);
+  chk.disabled = false; row.style.opacity = ''; row.title = '';
+  if (ly.failed){ markFail(ly); return; }
+  if (ly.setOpacity) ly.setOpacity(isNew && !sbs.on ? $('#opNew').value / 100 : 1);
+  if (mostrar){ chk.checked = true; if (sbs.on) map.addLayer(ly); else addOrtho(ly, true); }
+  if (sbs.on){ $('#tagL').textContent = nomeOrto(iB); $('#tagR').textContent = nomeOrto(iA); applyClip(); }
+}
+$('#selNew').onchange = e => trocaOrto('new', +e.target.value);
+$('#selOld').onchange = e => trocaOrto('old', +e.target.value);
+$('#prevNew').onclick = () => trocaOrto('new', iA - 1); $('#nextNew').onclick = () => trocaOrto('new', iA + 1);
+$('#prevOld').onclick = () => trocaOrto('old', iB - 1); $('#nextOld').onclick = () => trocaOrto('old', iB + 1);
 $('#btnFit').onclick = () => { userMoved = false; map.invalidateSize({ animate:false }); fitArea(true); };
 
 // comparação por slider: vertical (anterior à esquerda | nova à direita) ou horizontal (anterior em cima / nova embaixo)
@@ -786,7 +834,7 @@ function setSwipe(mode){            // 'v' | 'h' | null
   ['#sbsDiv','#sbsHit'].forEach(i => { $(i).className = mode; $(i).style.left = $(i).style.top = ''; });
   $('#sbsGrip').style.left = $('#sbsGrip').style.top = '';
   $('#sbsGrip').innerHTML = mode==='v' ? '&#8596;' : '&#8597;';
-  $('#tagL').textContent = CONFIG.old.label; $('#tagR').textContent = CONFIG.new.label;
+  $('#tagL').textContent = nomeOrto(iB); $('#tagR').textContent = nomeOrto(iA);
   els.forEach(e => e.style.display='block');
   applyClip();
 }
@@ -799,7 +847,6 @@ addEventListener('pointermove', e => {
 });
 addEventListener('pointerup', () => dragSbs = false);
 map.on('move zoom viewreset layeradd', applyClip);
-lyOld.on('load', applyClip); lyNew.on('load', applyClip);
 $('#chkSwipeV').onchange = e => setSwipe(e.target.checked ? 'v' : null);
 $('#chkSwipeH').onchange = e => setSwipe(e.target.checked ? 'h' : null);
 
@@ -1391,12 +1438,12 @@ addEventListener('keydown', e => {
    Gera o link do cliente com toda a configuração no endereço, sem precisar editar o arquivo. */
 (() => {
   const ed = document.createElement('aside'); ed.id = 'editor'; ed.hidden = true; ed.setAttribute('aria-label', 'Configuração da entrega');
-  const layerBlock = (k, t) => `<fieldset><legend>${t}</legend>
-    <label>Nome da camada<input data-f="${k}.label" maxlength="60" placeholder="Ortofoto Nov/2026"></label>
-    <label>Ortofoto PMTiles — link do Google Drive <small>(recomendado: resolução total)</small><input data-f="${k}.pmtiles" placeholder="https://drive.google.com/file/d/…/view"><small class="ed-st" data-st="${k}.pmtiles"></small></label>
-    <label>…ou imagem única <small>(WebP/PNG/JPG em EPSG:3857 — arquivo na pasta da página ou link)</small><input data-f="${k}.image" placeholder="ortofoto-2026-11.webp"><small class="ed-st" data-st="${k}.image"></small></label>
-    <label>Limites da imagem (S, O, N, L) <small>— vazio = limites da área</small><input data-f="${k}.imageBounds" placeholder="-12.7854, -38.4760, -12.7304, -38.4499"></label>
-    <div class="ed-row"><label>…ou tiles XYZ<input data-f="${k}.tiles" placeholder="tiles/{z}/{x}/{y}.png"></label><label>Zoom máx. dos tiles<input data-f="${k}.maxNativeZoom" type="number" min="10" max="24"></label></div></fieldset>`;
+  const ORTO_HTML = `<div class="ed-o-head"><b class="ed-o-n"></b><span class="ed-o-btns"><button type="button" class="mp-x o-up" title="Subir" aria-label="Subir">&#8593;</button><button type="button" class="mp-x o-dn" title="Descer" aria-label="Descer">&#8595;</button><button type="button" class="mp-x o-rm" title="Remover" aria-label="Remover">&times;</button></span></div>
+    <label>Nome da camada (data)<input class="o-label" maxlength="60" placeholder="Ortofoto Nov/2026"></label>
+    <label>Ortofoto PMTiles — link do Google Drive <small>(recomendado: resolução total)</small><input class="o-pm" placeholder="https://drive.google.com/file/d/…/view"><small class="ed-st o-pm-st"></small></label>
+    <label>…ou imagem única <small>(WebP/PNG/JPG em EPSG:3857 — arquivo na pasta da página ou link)</small><input class="o-img" placeholder="ortofoto-2026-11.webp"><small class="ed-st o-img-st"></small></label>
+    <label>Limites da imagem (S, O, N, L) <small>— vazio = limites da área</small><input class="o-ib" placeholder="-12.7854, -38.4760, -12.7304, -38.4499"></label>
+    <div class="ed-row"><label>…ou tiles XYZ<input class="o-tiles" placeholder="tiles/{z}/{x}/{y}.png"></label><label>Zoom máx. dos tiles<input class="o-mz" type="number" min="10" max="24"></label></div>`;
   ed.innerHTML = `<div class="ed-head"><div><div class="eyebrow"><b>Atlas</b> · Modo de configuração</div><h2>Configurar entrega</h2></div><button class="mp-x" type="button" id="edClose" title="Fechar (Esc)" aria-label="Fechar">&times;</button></div>
   <div class="ed-body">
     <fieldset><legend>Projeto</legend>
@@ -1409,7 +1456,11 @@ addEventListener('keydown', e => {
       <label>Limites (S, O, N, L) em graus decimais <small>— só valem sem ortofoto PMTiles (com ortofoto, o enquadramento é automático)</small><input data-f="bounds" placeholder="-12.7854, -38.4760, -12.7304, -38.4499"></label>
       <button class="btn" type="button" id="edView">Usar a vista atual do mapa</button>
     </fieldset>
-    ${layerBlock('new', 'Ortofoto atual')}${layerBlock('old', 'Ortofoto anterior (comparação)')}
+    <fieldset><legend>Ortofotos</legend>
+      <p class="hint">Em ordem cronológica, da mais antiga para a mais recente. A última abre como principal e a penúltima como comparação; com mais de duas, o cliente escolhe no mapa quais comparar (cortina vertical ou horizontal).</p>
+      <div id="edOrtos"></div>
+      <button class="btn" type="button" id="edOrtoAdd">+ Adicionar ortofoto</button>
+    </fieldset>
     <fieldset><legend>Arquivos para download</legend>
       <p class="hint">No Google Drive: Compartilhar → "Qualquer pessoa com o link" · Leitor → copiar link e colar aqui. Linhas com o mesmo nome de botão viram um menu (ex.: KMZ A01, A02…).</p>
       <div class="ed-dl-h"><span>Botão</span><span>Descrição</span><span>Link</span><span></span></div>
@@ -1434,6 +1485,23 @@ addEventListener('keydown', e => {
   const bTxt = b => b ? `${b[0][0]}, ${b[0][1]}, ${b[1][0]}, ${b[1][1]}` : '';
   const bParse = s => { const n = String(s).match(/-?\d+(?:\.\d+)?/g); return n && n.length === 4 ? safeBounds([[+n[0], +n[1]], [+n[2], +n[3]]]) : null; };
 
+  // ---- blocos de ortofoto (ordem cronológica; a última é a principal)
+  const edOrtos = ed.querySelector('#edOrtos');
+  const renum = () => [...edOrtos.children].forEach((b, i, a) => { b.querySelector('.ed-o-n').textContent = `Ortofoto ${i + 1}` + (i === a.length - 1 ? ' · principal' : i === a.length - 2 ? ' · comparação' : ''); });
+  function addOrto(c){
+    const b = document.createElement('div'); b.className = 'ed-orto'; b.innerHTML = ORTO_HTML;
+    const q = sel => b.querySelector(sel);
+    if (c){ q('.o-label').value = c.label || ''; q('.o-pm').value = c.pmtiles ? (c.pmtiles.startsWith('drive:') ? `https://drive.google.com/file/d/${c.pmtiles.slice(6)}/view` : c.pmtiles) : '';
+      q('.o-img').value = c.image || ''; q('.o-ib').value = bTxt(c.imageBounds); q('.o-tiles').value = c.tiles || ''; }
+    q('.o-mz').value = (c && c.maxNativeZoom) || 20;
+    q('.o-pm').addEventListener('input', () => pmStatus(b)); q('.o-img').addEventListener('input', () => imgStatus(b));
+    q('.o-rm').onclick = () => { b.remove(); renum(); };
+    q('.o-up').onclick = () => { if (b.previousElementSibling) edOrtos.insertBefore(b, b.previousElementSibling); renum(); };
+    q('.o-dn').onclick = () => { if (b.nextElementSibling) edOrtos.insertBefore(b.nextElementSibling, b); renum(); };
+    edOrtos.appendChild(b); pmStatus(b); imgStatus(b); renum(); return b;
+  }
+  ed.querySelector('#edOrtoAdd').onclick = () => addOrto().querySelector('.o-label').focus();
+
   // ---- linhas de download (botão · descrição · link)
   function addRow(name = '', desc = '', url = ''){
     const r = document.createElement('div'); r.className = 'ed-dl';
@@ -1447,22 +1515,20 @@ addEventListener('keydown', e => {
     r.querySelector('button').onclick = () => r.remove();
     edDl.appendChild(r);
   }
-  function imgStatus(k){
-    const el = ed.querySelector(`[data-st="${k}.image"]`), v = F(k + '.image').value.trim();
+  function imgStatus(b){
+    const el = b.querySelector('.o-img-st'), v = b.querySelector('.o-img').value.trim();
     if (!v){ el.textContent = ''; return; }
     if (safeUrl(v) === '#'){ el.textContent = '⚠ Endereço inválido'; el.className = 'ed-st bad'; return; }
     if (driveId(v)){ el.textContent = '⚠ Imagem no Google Drive: modo experimental (pode não carregar e a captura de tela não inclui a ortofoto). Prefira a imagem na mesma pasta da página.'; el.className = 'ed-st bad'; return; }
     el.textContent = /^https?:/i.test(v) ? '✓ Link externo' : '✓ Arquivo na mesma pasta da página (envie junto ao servidor)'; el.className = 'ed-st ok';
   }
-  ['new', 'old'].forEach(k => F(k + '.image').addEventListener('input', () => imgStatus(k)));
-  function pmStatus(k){
-    const el = ed.querySelector(`[data-st="${k}.pmtiles"]`), v = F(k + '.pmtiles').value.trim();
+  function pmStatus(b){
+    const el = b.querySelector('.o-pm-st'), v = b.querySelector('.o-pm').value.trim();
     if (!v){ el.textContent = ''; return; }
     const s = safePm(v); if (!s){ el.textContent = '⚠ Link inválido'; el.className = 'ed-st bad'; return; }
     if (s.startsWith('drive:')){ el.textContent = CONFIG.chaves.googleDrive ? '✓ Arquivo do Google Drive (lido por partes, sem baixar tudo)' : '⚠ Arquivo do Drive, mas falta a chave do Google em CONFIG.chaves.googleDrive'; el.className = 'ed-st ' + (CONFIG.chaves.googleDrive ? 'ok' : 'bad'); }
     else { el.textContent = '✓ Endereço externo (precisa aceitar Range e CORS)'; el.className = 'ed-st ok'; }
   }
-  ['new', 'old'].forEach(k => F(k + '.pmtiles').addEventListener('input', () => pmStatus(k)));
   const jsonId = () => { const v = ed.querySelector('#edJson').value.trim(); return v ? (driveId(v) || (/^[\w-]{25,}$/.test(v) ? v : null)) : null; };
   ed.querySelector('#edJson').addEventListener('input', () => { const st = ed.querySelector('#edJsonSt'), v = ed.querySelector('#edJson').value.trim();
     if (!v){ st.textContent = ''; return; } const id = jsonId();
@@ -1474,9 +1540,7 @@ addEventListener('keydown', e => {
     F('projeto.descricao').value = /^PREENCHER/.test(P.descricao) ? '' : P.descricao;
     F('projeto.codigo').value = /^PREENCHER/.test(P.codigo) ? '' : P.codigo; F('projeto.tipo').value = P.tipo;
     F('utm.datum').value = CONFIG.utm.datum; F('utm.fuso').value = CONFIG.utm.fuso; F('bounds').value = CONFIG.boundsFixos ? bTxt(CONFIG.bounds) : '';
-    for (const k of ['new', 'old']){ const c = CONFIG[k];
-      F(k + '.label').value = c.label; F(k + '.pmtiles').value = c.pmtiles ? (c.pmtiles.startsWith('drive:') ? `https://drive.google.com/file/d/${c.pmtiles.slice(6)}/view` : c.pmtiles) : ''; pmStatus(k); F(k + '.image').value = c.image || ''; F(k + '.imageBounds').value = bTxt(c.imageBounds);
-      F(k + '.tiles').value = c.tiles || ''; F(k + '.maxNativeZoom').value = c.maxNativeZoom; imgStatus(k); }
+    edOrtos.innerHTML = ''; ORTOS.forEach(c => addOrto(c)); if (!ORTOS.length) addOrto();
     edDl.innerHTML = '';
     CONFIG.downloads.forEach(d => d.menu ? d.menu.forEach(m => addRow(d.name, m.label + (m.note ? ' · ' + m.note : ''), m.url)) : addRow(d.name, d.note, d.url));
     if (!CONFIG.downloads.length) addRow();
@@ -1486,7 +1550,9 @@ addEventListener('keydown', e => {
     const v = k => F(k).value.trim();
     const o = { v:1, projeto:{ titulo:v('projeto.titulo'), descricao:v('projeto.descricao'), codigo:v('projeto.codigo'), tipo:v('projeto.tipo') },
       utm:{ datum:v('utm.datum') || 'SIRGAS 2000', fuso:parseInt(v('utm.fuso'), 10) || 24 }, bounds:bParse(v('bounds')) };
-    for (const k of ['new', 'old']) o[k] = { label:v(k + '.label'), pmtiles:v(k + '.pmtiles'), image:v(k + '.image'), imageBounds:bParse(v(k + '.imageBounds')), tiles:v(k + '.tiles'), maxNativeZoom:parseInt(v(k + '.maxNativeZoom'), 10) || 20 };
+    o.ortos = [...edOrtos.children].map(b => { const g = sel => b.querySelector(sel).value.trim();
+      return { label:g('.o-label'), pmtiles:g('.o-pm'), image:g('.o-img'), imageBounds:bParse(g('.o-ib')), tiles:g('.o-tiles'), maxNativeZoom:parseInt(g('.o-mz'), 10) || 20 }; })
+      .filter(x => x.label || x.pmtiles || x.image || x.tiles);
     const rows = [...edDl.querySelectorAll('.ed-dl')].map(r => ({ n:r.querySelector('.n').value.trim(), d:r.querySelector('.d').value.trim(), u:safeLink(r.querySelector('.u').value.trim()) })).filter(r => r.n || r.u !== '#');
     const groups = new Map(); rows.forEach(r => { const k = r.n || 'Arquivo'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(r); });
     o.downloads = [...groups].map(([name, rs]) => rs.length === 1
@@ -1497,13 +1563,15 @@ addEventListener('keydown', e => {
   function check(o, link){
     const w = [];
     if (!o.projeto.titulo) w.push('Preencha o título (cliente, área).');
-    if (!o.bounds && !o.new.pmtiles && !o.old.pmtiles) w.push('Limites da área ausentes ou inválidos (informe 4 números: S, O, N, L) — com PMTiles podem ficar vazios.');
-    if (!o.new.pmtiles && !o.new.image && !o.new.tiles) w.push('A ortofoto atual não tem PMTiles, imagem nem tiles: o cliente verá só o mapa base.');
-    if ([o.new.pmtiles, o.old.pmtiles].some(x => x && safePm(x).startsWith('drive:')) && !CONFIG.chaves.googleDrive) w.push('Ortofoto no Drive precisa da chave do Google em CONFIG.chaves.googleDrive (no arquivo da página).');
-    if ([o.new.pmtiles, o.old.pmtiles].some(x => x && !safePm(x))) w.push('Link de PMTiles inválido.');
-    if (o.new.tiles && !safeTiles(o.new.tiles) || o.old.tiles && !safeTiles(o.old.tiles)) w.push('Endereço de tiles inválido: precisa conter {z}, {x} e {y}.');
-    if ([o.new.image, o.old.image].some(i => i && driveId(i))) w.push('Imagem no Google Drive é experimental — teste o link antes de enviar.');
-    if ([o.new.image, o.old.image, o.new.tiles, o.old.tiles].some(i => i && !/^https?:/i.test(i))) w.push('Imagem/tiles com caminho relativo: os arquivos precisam estar na mesma pasta desta página no servidor.');
+    const os = o.ortos, pms = os.map(x => x.pmtiles).filter(Boolean), imgs = os.map(x => x.image).filter(Boolean), tls = os.map(x => x.tiles).filter(Boolean);
+    if (!o.bounds && !pms.length) w.push('Limites da área ausentes ou inválidos (informe 4 números: S, O, N, L) — com PMTiles podem ficar vazios.');
+    if (!os.some(x => x.pmtiles || x.image || x.tiles)) w.push('Nenhuma ortofoto tem PMTiles, imagem ou tiles: o cliente verá só o mapa base.');
+    if (os.some(x => !(x.pmtiles || x.image || x.tiles))) w.push('Há ortofoto sem PMTiles, imagem ou tiles: ela não aparece na lista do mapa.');
+    if (pms.some(x => safePm(x).startsWith('drive:')) && !CONFIG.chaves.googleDrive) w.push('Ortofoto no Drive precisa da chave do Google em CONFIG.chaves.googleDrive (no arquivo da página).');
+    if (pms.some(x => !safePm(x))) w.push('Link de PMTiles inválido.');
+    if (tls.some(x => !safeTiles(x))) w.push('Endereço de tiles inválido: precisa conter {z}, {x} e {y}.');
+    if (imgs.some(i => driveId(i))) w.push('Imagem no Google Drive é experimental — teste o link antes de enviar.');
+    if ([...imgs, ...tls].some(i => !/^https?:/i.test(i))) w.push('Imagem/tiles com caminho relativo: os arquivos precisam estar na mesma pasta desta página no servidor.');
     const semLink = o.downloads.flatMap(d => d.menu ? d.menu.filter(m => m.url === '#').map(m => d.name + ' ' + m.label) : (d.url === '#' ? [d.name] : []));
     if (semLink.length) w.push('Sem link (botão ficará desativado): ' + semLink.join(', ') + '.');
     if (location.protocol === 'file:') w.push('Esta página está aberta do seu computador (file://). O link só funciona para o cliente depois que a página estiver hospedada — gere o link a partir do endereço do site.');
