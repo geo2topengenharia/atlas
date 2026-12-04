@@ -968,7 +968,7 @@ areaB = L.latLngBounds(CONFIG.bounds); refit();
 Promise.allSettled([lyNew, lyOld].filter(l => l.ready && (l === lyNew ? HAS_NEW : HAS_OLD)).map(l => l.ready)).then(rs => {
   const bs = rs.filter(r => r.status === 'fulfilled').map(r => r.value); if (!bs.length) return;
   const s = Math.min(...bs.map(b => b[0][0])), w = Math.min(...bs.map(b => b[0][1])), n = Math.max(...bs.map(b => b[1][0])), e = Math.max(...bs.map(b => b[1][1]));
-  CONFIG.bounds = [[s, w], [n, e]]; zoneB = zoneOf(CONFIG.bounds); zoneRect.setBounds(zoneB); areaB = L.latLngBounds(CONFIG.bounds); refit();
+  CONFIG.bounds = [[s, w], [n, e]]; CONFIG.boundsOrto = true; zoneB = zoneOf(CONFIG.bounds); zoneRect.setBounds(zoneB); areaB = L.latLngBounds(CONFIG.bounds); refit();
 });
 if (PM_ERR.length) setTimeout(() => toast(PM_ERR.join(' · '), 9000), 600);
 const outOfZone = () => toast(`Fora da área de medição: máximo de ${CONFIG.toolBuffer} m além do limite das ortofotos.`);
@@ -1594,7 +1594,7 @@ addEventListener('keydown', e => {
   function collect(){
     const v = k => F(k).value.trim();
     const o = { v:1, projeto:{ titulo:v('projeto.titulo'), descricao:v('projeto.descricao'), codigo:v('projeto.codigo'), tipo:v('projeto.tipo') },
-      utm:{ datum:v('utm.datum') || 'SIRGAS 2000', fuso:parseInt(v('utm.fuso'), 10) || 24 }, bounds:bParse(v('bounds')) };
+      utm:{ datum:v('utm.datum') || 'SIRGAS 2000', fuso:parseInt(v('utm.fuso'), 10) || 24 }, bounds:bParse(v('bounds')) || (CONFIG.boundsOrto ? CONFIG.bounds.map(c => c.map(x => +x.toFixed(7))) : null) };   // sem limites digitados: grava a área lida das ortofotos (o link já abre no lugar certo)
     o.ortos = [...edOrtos.children].map(b => { const g = sel => b.querySelector(sel).value.trim();
       return { label:g('.o-label'), pmtiles:g('.o-pm'), image:g('.o-img'), imageBounds:bParse(g('.o-ib')), tiles:g('.o-tiles'), maxNativeZoom:parseInt(g('.o-mz'), 10) || 20 }; })
       .filter(x => x.label || x.pmtiles || x.image || x.tiles);
