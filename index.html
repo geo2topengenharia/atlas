@@ -567,8 +567,14 @@ async function unpack(s){
   if (kind === 'j') return new TextDecoder().decode(bytes);
   throw new Error('formato de link desconhecido');
 }
+// endereço público do bucket do Cloudflare R2 (ortofotos PMTiles e JSON dos projetos em projetos/<nome>.json)
+const R2_PUBLICO = String((window.ATLAS_CHAVES && window.ATLAS_CHAVES.r2) || "https://pub-b02194a7bfff45828025b2b3076dea4f.r2.dev").replace(/\/+$/, "");
 async function readShared(){
   const q = new URLSearchParams(location.hash.slice(1));
+  const rn = q.get('r');   // link curto: JSON da entrega guardado no Cloudflare R2
+  if (rn){ if (!/^[\w-]{1,80}$/.test(rn)) throw new Error('nome de projeto inválido');
+    const r = await fetch(`${R2_PUBLICO}/projetos/${rn}.json`, { cache:'no-cache' });
+    if (!r.ok) throw new Error(`projeto "${rn}" não encontrado no Cloudflare (HTTP ${r.status})`); return await r.json(); }
   if (q.get('cfg')){ try { return JSON.parse(await unpack(q.get('cfg'))); } catch (_) { throw new Error('link incompleto ou corrompido — copie o link inteiro'); } }
   const d = q.get('d');   // JSON da entrega guardado no Google Drive
   if (d){ const id = driveId(d) || (/^[\w-]{25,}$/.test(d) ? d : null); if (!id) throw new Error('ID do arquivo do Drive inválido');
@@ -1514,9 +1520,9 @@ addEventListener('keydown', e => {
     </fieldset>
     <fieldset><legend>Link para o cliente</legend>
       <div class="ed-warn" id="edWarn" hidden></div>
-      <label>Link curto: JSON da entrega no Google Drive <small>(opcional)</small><input id="edJson" placeholder="cole aqui o link do .json exportado e enviado ao Drive"><small class="ed-st" id="edJsonSt"></small></label>
+      <label>Link curto <small>(opcional) — nome do projeto no Cloudflare (ex.: g200) ou link do JSON no Drive</small><input id="edJson" placeholder="g200"><small class="ed-st" id="edJsonSt"></small></label>
       <label>Link gerado<input id="edLink" readonly placeholder="Clique em “Gerar e copiar link”"></label>
-      <p class="hint" id="edInfo">Sem JSON, o link leva toda a configuração dentro dele. Para um link curto: “Exportar JSON” → envie o arquivo para a pasta do cliente no Drive → compartilhe como “Qualquer pessoa com o link” → cole o link acima → “Gerar e copiar link”.</p>
+      <p class="hint" id="edInfo">Sem link curto, o link leva toda a configuração dentro dele. Link curto pelo Cloudflare: “Exportar JSON” → envie o arquivo para a pasta <b>projetos</b> do bucket atlas-geo2top (Cloudflare → R2 → atlas-geo2top → projetos → Upload) com o nome &lt;nome&gt;.json → digite o mesmo nome acima → “Gerar e copiar link”.</p>
     </fieldset>
   </div>
   <div class="ed-foot">
@@ -1575,9 +1581,11 @@ addEventListener('keydown', e => {
     else { el.textContent = '✓ Endereço externo (precisa aceitar Range e CORS)'; el.className = 'ed-st ok'; }
   }
   const jsonId = () => { const v = ed.querySelector('#edJson').value.trim(); return v ? (driveId(v) || (/^[\w-]{25,}$/.test(v) ? v : null)) : null; };
+  const r2Nome = () => { const v = ed.querySelector('#edJson').value.trim().replace(/\.json$/i, ''); return /^[\w-]{1,24}$/.test(v) ? v : null; };
   ed.querySelector('#edJson').addEventListener('input', () => { const st = ed.querySelector('#edJsonSt'), v = ed.querySelector('#edJson').value.trim();
-    if (!v){ st.textContent = ''; return; } const id = jsonId();
-    st.textContent = id ? '✓ Link curto: …#d=' + id.slice(0, 8) + '…' : '⚠ Não parece um link de arquivo do Google Drive'; st.className = 'ed-st ' + (id ? 'ok' : 'bad'); });
+    if (!v){ st.textContent = ''; return; } const id = jsonId(), rn = r2Nome();
+    if (rn){ st.textContent = `✓ Link curto pelo Cloudflare: …#r=${rn} (o arquivo projetos/${rn}.json precisa estar no bucket)`; st.className = 'ed-st ok'; return; }
+    st.textContent = id ? '✓ Link curto: …#d=' + id.slice(0, 8) + '…' : '⚠ Não parece um nome de projeto nem um link de arquivo do Google Drive'; st.className = 'ed-st ' + (id ? 'ok' : 'bad'); });
 
   function fill(){
     const P = CONFIG.projeto;
@@ -1632,7 +1640,7 @@ addEventListener('keydown', e => {
   const reopen = () => { try { sessionStorage.setItem('atlas-editor', '1'); sessionStorage.setItem('atlas-editor-open', '1'); } catch (_) {} };
 
   ed.querySelector('#edGen').onclick = async () => {
-    const o = collect(), jid = jsonId(), link = base() + '#' + (jid ? 'd=' + jid : await hashOf(o));
+    const o = collect(), rn = r2Nome(), jid = rn ? null : jsonId(), link = base() + '#' + (rn ? 'r=' + rn : jid ? 'd=' + jid : await hashOf(o));
     ed.querySelector('#edLink').value = link; check(o, link);
     if (jid && !CONFIG.chaves.googleDrive) toast('O link curto (#d=) precisa da chave do Google em CONFIG.chaves.googleDrive.', 7000);
     toast(await copyText(link) ? 'Link do cliente copiado.' : 'Copie o link no campo "Link gerado".');
