@@ -84,6 +84,7 @@ select{width:100%;padding:6px;border-radius:8px;border:1px solid var(--border-co
 .tag{position:absolute;z-index:900;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;pointer-events:none;display:none}
 #tagL{left:16px;bottom:68px;background:var(--old);color:#03141c}
 #tagR{right:16px;bottom:68px;background:var(--new);color:#1e1206}
+#ortoList{margin:0 0 4px}#ortoList[hidden]{display:none}#ortoList .eyebrow{margin:2px 0 4px}
 .osel{display:flex;gap:4px;align-items:center;margin:2px 0 8px 24px}.osel[hidden]{display:none}.osel select{flex:1;min-width:0}
 .ostep{flex:none;width:26px;height:30px;padding:0;border-radius:8px;border:1px solid var(--border-color);background:var(--bg-app);color:var(--text-primary);font-size:17px;line-height:1;cursor:pointer}
 .ed-orto{border:1px solid var(--border-color);border-radius:10px;padding:8px 10px;margin:8px 0}
@@ -336,7 +337,7 @@ body.capturing #dock{bottom:100px}
     <div class="osel" id="selRowNew" hidden><button type="button" class="ostep" id="prevNew" title="Ortofoto anterior da lista" aria-label="Anterior">&#8249;</button><select id="selNew" aria-label="Ortofoto principal"></select><button type="button" class="ostep" id="nextNew" title="Próxima ortofoto da lista" aria-label="Próxima">&#8250;</button></div>
     <div class="row" id="rowOld"><input type="checkbox" id="chkOld" checked><label for="chkOld"><span class="sw" style="background:var(--old)"></span><b id="lblOld"></b></label></div>
     <div class="osel" id="selRowOld" hidden><button type="button" class="ostep" id="prevOld" title="Ortofoto anterior da lista" aria-label="Anterior">&#8249;</button><select id="selOld" aria-label="Ortofoto de comparação"></select><button type="button" class="ostep" id="nextOld" title="Próxima ortofoto da lista" aria-label="Próxima">&#8250;</button></div>
-    <div class="opac" id="rowOpac"><span>Opac. nova</span><input type="range" id="opNew" min="0" max="100" value="100"></div>
+    <div class="opac" id="rowOpac"><span>Opacidade</span><input type="range" id="opNew" min="0" max="100" value="100"></div>
     <hr class="sep" id="sepSwipe">
     <div class="row" id="rowSwV"><input type="checkbox" id="chkSwipeV"><label for="chkSwipeV"><b>Comparar: slider vertical</b></label></div>
     <div class="row" id="rowSwH"><input type="checkbox" id="chkSwipeH"><label for="chkSwipeH"><b>Comparar: slider horizontal</b></label></div>
@@ -598,6 +599,7 @@ const ORTO_OK = o => !!(o && (o.pmtiles || o.tiles || o.image));
 const ORTOS = (Array.isArray(CONFIG.ortos) && CONFIG.ortos.length ? CONFIG.ortos : [CONFIG.old, CONFIG.new]).filter(ORTO_OK);
 const HAS_NEW = ORTOS.length > 0, HAS_OLD = ORTOS.length > 1, MULTI = ORTOS.length > 2;
 let iA = ORTOS.length - 1, iB = Math.max(0, ORTOS.length - 2);
+const ORTO_ON = new Set(ORTOS.length ? [ORTOS.length - 1] : []);   // camadas ligadas na lista (várias ortofotos)
 const nomeOrto = i => (ORTOS[i] && ORTOS[i].label) || `Ortofoto ${i + 1}`;
 
 // cabeçalho, rodapé e título da página a partir do CONFIG
@@ -665,8 +667,8 @@ $('#downloads').innerHTML = CONFIG.downloads.map((d, i) => d.menu
        <div class="dl-menu" hidden>${d.menu.map((m, j) => `<button class="dl-item" data-i="${i}" data-j="${j}"${m.url==='#'?' disabled title="Link ainda não configurado"':''}><b>${esc(m.label)}</b><small>${esc(m.note||'')}</small></button>`).join('')}</div></div>`
   : `<a class="dl" data-i="${i}" href="${esc(d.url)}" ${d.url==='#'?'aria-disabled="true" title="Link ainda não configurado"':'target="_blank"'} rel="noopener">${ICON}${esc(d.name)} <small>${esc(d.note)}</small></a>`).join('');
 
-$('#lblNew').textContent = MULTI ? 'Ortofoto principal' : HAS_NEW ? nomeOrto(iA) : '';
-$('#lblOld').textContent = MULTI ? 'Comparar com' : HAS_OLD ? nomeOrto(iB) : '';
+$('#lblNew').textContent = MULTI ? 'Direita / embaixo' : HAS_NEW ? nomeOrto(iA) : '';
+$('#lblOld').textContent = MULTI ? 'Esquerda / em cima' : HAS_OLD ? nomeOrto(iB) : '';
 // mais de duas ortofotos: listas para escolher a principal e a de comparação
 if (MULTI) [['#selNew', '#selRowNew', iA], ['#selOld', '#selRowOld', iB]].forEach(([s, r, i]) => {
   $(s).innerHTML = ORTOS.map((o, j) => `<option value="${j}">${esc(nomeOrto(j))}</option>`).join(''); $(s).value = String(i); $(r).hidden = false; });
@@ -765,7 +767,8 @@ let lyNew = getLy(iA, 'orthoNew'), lyOld = getLy(HAS_OLD ? iB : -1, 'orthoOld');
 const paneEl = ly => map.getPane((ly.options && ly.options.pane) || 'overlayPane');
 // PMTiles só entra no mapa depois que o cabeçalho do arquivo foi lido com sucesso
 function markFail(ly){
-  if (ly._i != null && ly._i >= 0) ['#selNew', '#selOld'].forEach(s => { const o = $(s).querySelector(`option[value="${ly._i}"]`); if (o && !o.disabled){ o.disabled = true; o.textContent += ' (indisponível)'; } });
+  if (ly._i != null && ly._i >= 0){ ['#selNew', '#selOld'].forEach(s => { const o = $(s).querySelector(`option[value="${ly._i}"]`); if (o && !o.disabled){ o.disabled = true; o.textContent += ' (indisponível)'; } });
+    const cb = document.getElementById('oc' + ly._i); if (cb && !cb.disabled){ cb.checked = false; cb.disabled = true; cb.closest('.row').style.opacity = '.55'; cb.closest('.row').title = 'Ortofoto indisponível — veja o aviso'; ORTO_ON.delete(ly._i); } }
   if (ly !== lyNew && ly !== lyOld) return;
   const row = $(ly === lyNew ? '#rowNew' : '#rowOld'); if (!row) return; row.querySelector('input').checked = false; row.querySelector('input').disabled = true; row.style.opacity = '.55'; row.title = 'Ortofoto indisponível — veja o aviso'; }
 const addOrtho = (ly, on) => { if (on && ly.failed) markFail(ly); if (!on || ly.failed) return;
@@ -849,6 +852,48 @@ addEventListener('pointerup', () => dragSbs = false);
 map.on('move zoom viewreset layeradd', applyClip);
 $('#chkSwipeV').onchange = e => setSwipe(e.target.checked ? 'v' : null);
 $('#chkSwipeH').onchange = e => setSwipe(e.target.checked ? 'h' : null);
+
+// várias ortofotos: cada data é uma camada que liga e desliga (a mais recente fica por cima);
+// na cortina, as duas listas escolhem o lado esquerdo/em cima (azul) e o direito/embaixo (laranja)
+if (MULTI){
+  const lista = document.createElement('div'); lista.id = 'ortoList';
+  lista.innerHTML = '<div class="eyebrow">Ortofotos</div>' + ORTOS.map((o, j) => j).reverse().map(j =>
+    `<div class="row"><input type="checkbox" id="oc${j}" data-i="${j}"${ORTO_ON.has(j) ? ' checked' : ''}><label for="oc${j}"><b>${esc(nomeOrto(j))}</b></label></div>`).join('');
+  $('#rowNew').before(lista);
+  $('#chkNew').hidden = $('#chkOld').hidden = true;
+  const linhasCortina = ['#rowNew', '#selRowNew', '#rowOld', '#selRowOld'];
+  linhasCortina.forEach(s => $(s).hidden = true);
+  const addLista = ly => { if (ly.failed){ markFail(ly); return; }
+    if (ly.ready) ly.ready.then(() => { if (ORTO_ON.has(ly._i) && !sbs.on) ly.addTo(map); }, () => {}); else ly.addTo(map); };
+  function mostraLista(){
+    const topo = ORTO_ON.size ? Math.max(...ORTO_ON) : -1, op = $('#opNew').value / 100;
+    for (let j = 0; j < ORTOS.length; j++){
+      const k = 'orthoNew:' + j;
+      if (ORTO_ON.has(j)){
+        const ly = getLy(j, 'orthoNew'); if (ly.setZIndex) ly.setZIndex(10 + j); if (ly.setOpacity) ly.setOpacity(j === topo ? op : 1);
+        if (!map.hasLayer(ly)) addLista(ly);
+      } else if (LYS[k] && map.hasLayer(LYS[k])) map.removeLayer(LYS[k]);
+    }
+    if (topo >= 0){ iA = topo; lyNew = getLy(topo, 'orthoNew'); }
+    $('#rowOpac').hidden = !ORTO_ON.size;
+  }
+  lista.addEventListener('change', e => { const j = +e.target.dataset.i; if (e.target.checked) ORTO_ON.add(j); else ORTO_ON.delete(j); mostraLista(); });
+  const setSwipeBase = setSwipe;
+  setSwipe = function(mode){
+    if (mode && !sbs.on){        // entrando na cortina: direita = mais recente ligada, esquerda = a anterior a ela
+      const lig = [...ORTO_ON].sort((a, b) => b - a), a = lig.length ? lig[0] : ORTOS.length - 1;
+      const b = lig.length > 1 ? lig[1] : (a > 0 ? a - 1 : a + 1);
+      for (const k in LYS) if (k.startsWith('orthoNew:') && map.hasLayer(LYS[k])) map.removeLayer(LYS[k]);
+      if (map.hasLayer(lyOld)) map.removeLayer(lyOld);
+      iA = a; iB = b; lyNew = getLy(iA, 'orthoNew'); lyOld = getLy(iB, 'orthoOld');
+      $('#selNew').value = String(iA); $('#selOld').value = String(iB);
+    }
+    setSwipeBase(mode);
+    lista.hidden = !!sbs.on; linhasCortina.forEach(s => $(s).hidden = !sbs.on);
+    if (!sbs.on){ if (map.hasLayer(lyOld)) map.removeLayer(lyOld); if (lyNew.setOpacity) lyNew.setOpacity(1); mostraLista(); }
+  };
+  mostraLista();
+}
 
 // links diretos: ?c=lat,lng&z=19&swipe=1&base=osm
 (() => {
